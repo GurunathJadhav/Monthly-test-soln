@@ -1,0 +1,308 @@
+31
+# Stage 1: Build
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS build
+WORKDIR /app
+COPY pom.xml .
+COPY src ./src
+RUN mvn clean package -DskipTests
+
+# Stage 2: Run
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=build /app/target/*.jar app.jar
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+USER appuser
+EXPOSE 8080
+ENTRYPOINT ["java","-jar","app.jar"]
+
+
+32
+version: "3.9"
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: appdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  redis:
+    image: redis:alpine
+    restart: always
+
+  app:
+    image: myapp:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/appdb
+      SPRING_REDIS_HOST: redis
+    ports:
+      - "8080:8080"
+    restart: on-failure
+
+volumes:
+  pgdata:
+
+33
+version: "3.9"
+networks:
+  frontend:
+  backend:
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    networks:
+      - frontend
+
+  app:
+    image: myapp:latest
+    networks:
+      - frontend
+      - backend
+
+  db:
+    image: postgres:16-alpine
+    networks:
+      - backend
+
+34
+volumes:
+  db_data:
+    name: my_db_volume
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    volumes:
+      - db_data:/var/lib/postgresql
+      - ./logs:/var/log/app
+
+35
+HEALTHCHECK --interval=30s --timeout=10s --retries=3 \
+ CMD curl -f http://localhost:8080/actuator/health || exit 1
+
+services:
+  app:
+    image: myapp:latest
+    restart: 
+      condition: on-failure  # dev
+    # for prod
+    # restart: always
+
+36
+git checkout feature/payment-integration
+git fetch origin
+git merge origin/main
+# Resolve conflicts manually (keep both changes)
+git add PaymentService.java application.properties
+git commit
+git log --merge
+git status
+
+37
+git rebase -i HEAD~5
+# squash commits 2,3,5 into 1 and 4
+# Edit messages:
+# 1 → "Add payment feature"
+# 4 → "Add unit tests"
+git push --force-with-lease
+
+38
+Git Reset vs Revert
+
+Reset: Move HEAD (use for local changes)
+Revert: Create new commit undoing previous (safe for shared)
+
+git reset --soft HEAD~1   # keep changes staged
+git reset --mixed HEAD~1  # keep changes unstaged
+git reset --hard HEAD~1   # delete changes
+
+
+Undo reset:
+git reflog
+git reset --hard <commit_id>
+
+39
+#!/bin/bash
+mvn checkstyle:check
+mvn test || { echo "Tests failed!"; exit 1; }
+if grep -r -E "TODO|FIXME" src/; then echo "Warning: TODOs found"; fi
+commit_msg=$(cat .git/COMMIT_EDITMSG)
+if ! [[ $commit_msg =~ [A-Z]+-[0-9]+ ]]; then
+  echo "Commit message must include Jira ticket!"; exit 1;
+fi
+
+chmod +x .git/hooks/pre-commit
+
+40
+git checkout main
+git cherry-pick <F1> <F2>  # include F1 since F2 depends on it
+git cherry-pick <F4>
+# Resolve conflicts
+git add .
+git cherry-pick --continue
+# To avoid duplicates later:
+git merge feature --strategy=ours
+
+41
+git bisect start
+git bisect bad
+git bisect good HEAD~100
+# Automated test
+git bisect run ./test_script.sh
+git bisect good/bad
+git bisect reset
+
+42
+Main branch:
+
+- No direct commits
+- Require 2 PR approvals
+- Require CI/CD checks pass
+- Disallow force pushes
+- Require linear history
+
+Setup:
+GitHub → Repo → Settings → Branches → Protection Rules
+
+PR Template (.github/pull_request_template.md):
+
+## Description
+## Jira Ticket
+## Changes
+## Tests Performed
+## Reviewer Notes
+
+43
+parent/
+ ├── pom.xml
+ ├── common/
+ ├── persistence/
+ ├── service/
+ └── web/
+
+<modules>
+  <module>common</module>
+  <module>persistence</module>
+  <module>service</module>
+  <module>web</module>
+</modules>
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-dependencies</artifactId>
+      <version>3.3.3</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+Build:
+
+mvn clean install -pl web -am
+
+44
+
+<profiles>
+  <profile>
+    <id>dev</id>
+    <properties><env>dev</env></properties>
+    <activation><activeByDefault>true</activeByDefault></activation>
+    <dependencies><dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId></dependency></dependencies>
+  </profile>
+  <profile>
+    <id>test</id>
+    <properties><env>test</env></properties>
+    <build>
+      <plugins><plugin><artifactId>maven-failsafe-plugin</artifactId></plugin></plugins>
+    </build>
+  </profile>
+  <profile>
+    <id>prod</id>
+    <properties><env>prod</env></properties>
+    <dependencies><dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId></dependency></dependencies>
+  </profile>
+</profiles>
+
+Activate:
+mvn clean package -Pdev
+
+45
+
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.liquibase</groupId>
+      <artifactId>liquibase-maven-plugin</artifactId>
+      <executions><execution><phase>test</phase><goals><goal>update</goal></goals></execution></executions>
+    </plugin>
+
+    <plugin>
+      <groupId>org.openapitools</groupId>
+      <artifactId>openapi-generator-maven-plugin</artifactId>
+      <executions><execution><phase>package</phase><goals><goal>generate</goal></goals></execution></executions>
+    </plugin>
+
+    <plugin>
+      <artifactId>maven-dependency-plugin</artifactId>
+      <executions><execution><phase>package</phase><goals><goal>copy-dependencies</goal></goals></execution></executions>
+    </plugin>
+
+    <plugin>
+      <artifactId>spring-boot-maven-plugin</artifactId>
+      <configuration><executable>true</executable></configuration>
+    </plugin>
+  </plugins>
+</build>
+
+46
+
+Dependency Conflict Resolution
+mvn dependency:tree
+mvn dependency:analyze
+
+Mediation Rule: First in path wins (nearest definition).
+Force Version:
+
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>com.example</groupId>
+      <artifactId>c</artifactId>
+      <version>2.0</version>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+
+Exclude transitive:
+
+<dependency>
+  <groupId>com.example</groupId>
+  <artifactId>B</artifactId>
+  <exclusions>
+    <exclusion>
+      <groupId>com.example</groupId>
+      <artifactId>C</artifactId>
+    </exclusion>
+  </exclusions>
+</dependency>
+
+
+View tree:
+mvn dependency:tree -Dverbose

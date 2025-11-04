@@ -1,0 +1,29 @@
+package com.aseuro.payload;
+
+import java.time.LocalDateTime;
+
+public class ErrorResponse {
+    private LocalDateTime timestamp;
+    private int status;
+    private String error;
+    private String message;
+    private String requestId;
+    private String path;
+
+    public ErrorResponse(LocalDateTime timestamp, int status, String error, String message, String requestId, String path) {
+        this.timestamp = timestamp;
+        this.status = status;
+        this.error = error;
+        this.message = message;
+        this.requestId = requestId;
+        this.path = path;
+    }
+
+    // Getters and setters
+    public LocalDateTime getTimestamp() { return timestamp; }
+    public int getStatus() { return status; }
+    public String getError() { return error; }
+    public String getMessage() { return message; }
+    public String getRequestId() { return requestId; }
+    public String getPath() { return path; }
+}
